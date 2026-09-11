@@ -129,8 +129,22 @@ class Browser:
     async def set_cookies(self, cookies: list[dict[str, Any]]) -> None:
         await self.connection.send("Storage.setCookies", {"cookies": cookies})
 
-    async def clear_cookies(self) -> None:
-        await self.connection.send("Storage.clearCookies")
+    async def add_cookies(self, cookies: list[dict[str, Any]]) -> None:
+        await self.set_cookies(cookies)
+
+    async def clear_cookies(self, *, name: str | None = None, domain: str | None = None, path: str | None = None) -> None:
+        if name is None and domain is None and path is None:
+            await self.connection.send("Storage.clearCookies")
+            return
+        for cookie in await self.cookies():
+            if name is not None and cookie.get("name") != name:
+                continue
+            if domain is not None and cookie.get("domain") != domain:
+                continue
+            if path is not None and cookie.get("path") != path:
+                continue
+            params = {key: cookie[key] for key in ("name", "domain", "path", "partitionKey") if key in cookie}
+            await self.connection.send("Network.deleteCookies", params)
 
     def _on_target_created(self, params: dict[str, Any]) -> None:
         info = params.get("targetInfo", {})

@@ -52,6 +52,8 @@ try:
     await page.type("#password", "123456", delay=50)
     await page.keyboard.press("Control+A")
     await page.click("#login")
+    submit = page.get_by_role("button", name="Submit", exact=True)
+    await submit.click()
     print(await page.text_content(".profile-name"))
 finally:
     await browser.disconnect()
@@ -68,7 +70,8 @@ async with await Browser.connect(ws_url) as browser:
 ## Public API
 
 - `Browser`: `connect`, `disconnect`, `pages`, `get_active_page`, `new_page`, `close_page`, `refresh_targets`, and cookie methods.
-- `Page`: navigation, evaluation, CSS queries, mouse/keyboard devices, fill/type/press, hover/focus, checkbox and select controls, file upload, dialog and function waits, text/state access, screenshot, and events.
+- `Page`: navigation, evaluation, CSS queries, lazy locators, mouse/keyboard devices, fill/type/press, hover/focus, checkbox and select controls, file upload, dialog and function waits, text/state access, screenshot, and events.
+- `Locator`: lazy nested CSS/text/role query plans, `first`/`last`/`nth`, strict actions, waits, state/value access, and element interactions. The practical selector subset supports CSS `:visible`, `:has-text("literal")`, and `text=literal`.
 - `Element`: click, hover, focus/blur, scrolling/bounding box, fill/type/press, checkbox/select/upload actions, value/state/text/attribute access, and explicit disposal.
 - `Keyboard`: key down/up, chords such as `Control+A`, Unicode text insertion, modifiers, navigation keys, and function keys.
 - `Mouse`: move, down/up, click/double-click, right/middle click, and wheel scrolling.
@@ -91,7 +94,7 @@ Unit tests use an in-memory fake WebSocket and cover response routing, out-of-or
 
 ## Known limitations
 
-CSS selectors currently address the main document only. The library does not yet provide iframe or shadow-DOM abstractions, network request/response models, downloads, interception, tracing, video, process launch, proxy/fingerprint configuration, or auto-reconnect. Navigation is serialized per page and correlated through main-frame lifecycle events and loader IDs. `fill` uses native value setters plus `input`/`change` events, while `type` uses CDP text insertion. File paths for upload must be accessible to the Chromium host. Stale remote handles raise `StaleElementError`.
+Selectors currently address the main document only. Locators intentionally implement a practical subset rather than full Playwright selector or accessibility grammar; there is no synchronous adapter, iframe traversal, or shadow-DOM traversal. The library does not yet provide network request/response models, downloads, interception, tracing, video, process launch, proxy/fingerprint configuration, or auto-reconnect. Navigation is serialized per page and correlated through main-frame lifecycle events and loader IDs. `fill` supports form values and contenteditable elements, while `type` uses CDP text insertion. File paths for upload must be accessible to the Chromium host. Stale remote handles raise `StaleElementError`.
 
 ## Phase 2 ideas
 

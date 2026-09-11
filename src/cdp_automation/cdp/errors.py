@@ -30,6 +30,10 @@ class ElementNotFoundError(CDPTimeoutError):
     """An element was not found before the timeout."""
 
 
+class StrictModeViolationError(CDPError):
+    """A strict locator operation matched more than one element."""
+
+
 class StaleElementError(CDPError):
     """A remote element no longer belongs to the current document."""
 

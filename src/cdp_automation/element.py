@@ -92,11 +92,18 @@ class Element:
     async def scroll_into_view(self) -> None:
         await self._call("function(){this.scrollIntoView({block:'center',inline:'center'})}")
 
+    async def scroll_into_view_if_needed(self) -> None:
+        await self._call("function(){const r=this.getBoundingClientRect();if(r.top<0||r.left<0||r.bottom>innerHeight||r.right>innerWidth)this.scrollIntoView({block:'center',inline:'center'})}")
+
     async def fill(self, value: str) -> None:
         await self._call(
-            "function(v){this.focus();if(!('value' in this))throw new Error('Element is not fillable');const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this),'value')?.set;setter?setter.call(this,v):this.value=v;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}))}",
+            "function(v){this.focus();if(this.isContentEditable){this.textContent=v}else{if(!('value' in this))throw new Error('Element is not fillable');const setter=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this),'value')?.set;setter?setter.call(this,v):this.value=v}this.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:v}));this.dispatchEvent(new Event('change',{bubbles:true}))}",
             [{"value": value}],
         )
+
+    async def evaluate(self, expression: str, arg: Any = None) -> Any:
+        function = f"function(arg){{return ({expression})(this,arg)}}"
+        return await self._call(function, [{"value": arg}])
 
     async def type(self, text: str, *, delay: float = 0) -> None:
         await self.focus()

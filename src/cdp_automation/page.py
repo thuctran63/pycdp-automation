@@ -15,7 +15,7 @@ from .input import Keyboard, Mouse
 from .utils.timeout import DEFAULT_NAVIGATION_TIMEOUT, DEFAULT_TIMEOUT, deadline_after, remaining_ms
 
 WaitState = Literal["attached", "detached", "visible", "hidden"]
-WaitUntil = Literal["load", "domcontentloaded", "none"]
+WaitUntil = Literal["load", "domcontentloaded", "commit", "none"]
 
 if TYPE_CHECKING:
     from .element import Element
@@ -56,6 +56,28 @@ class Page:
     @property
     def closed(self) -> bool:
         return self._closed or self.session.closed
+
+    @property
+    def context(self) -> Any:
+        return self._browser
+
+    async def close(self) -> None:
+        await self._browser.close_page(self)
+
+    def locator(self, selector: str) -> Any:
+        from .locator import Locator
+
+        return Locator(self, []).locator(selector)
+
+    def get_by_text(self, text: str | re.Pattern[str], *, exact: bool = False) -> Any:
+        from .locator import Locator
+
+        return Locator(self, []).get_by_text(text, exact=exact)
+
+    def get_by_role(self, role: str, *, name: str | re.Pattern[str] | None = None, exact: bool = False) -> Any:
+        from .locator import Locator
+
+        return Locator(self, []).get_by_role(role, name=name, exact=exact)
 
     def _mark_closed(self) -> None:
         self._closed = True
@@ -110,8 +132,8 @@ class Page:
 
     async def goto(self, url: str, *, timeout: float | None = None, wait_until: WaitUntil = "load") -> None:
         await self._initialize()
-        if wait_until not in {"load", "domcontentloaded", "none"}:
-            raise ValueError("wait_until must be 'load', 'domcontentloaded', or 'none'")
+        if wait_until not in {"load", "domcontentloaded", "commit", "none"}:
+            raise ValueError("wait_until must be 'load', 'domcontentloaded', 'commit', or 'none'")
         timeout_ms = self._default_navigation_timeout if timeout is None else timeout
         deadline = deadline_after(timeout_ms)
         async with self._navigation_lock:
@@ -122,7 +144,7 @@ class Page:
                     raise NavigationError(str(result["errorText"]), method="Page.navigate")
                 frame_id = str(result.get("frameId") or self._main_frame_id or "") or None
                 self._main_frame_id = frame_id
-                if wait_until != "none":
+                if wait_until not in {"none", "commit"}:
                     loader_id = str(result["loaderId"]) if result.get("loaderId") else None
                     await self._wait_for_navigation_event(
                         queue, frame_id=frame_id, loader_id=loader_id, wait_until=wait_until, deadline=deadline
@@ -137,15 +159,15 @@ class Page:
 
     async def reload(self, *, timeout: float | None = None, wait_until: WaitUntil = "load") -> None:
         await self._initialize()
-        if wait_until not in {"load", "domcontentloaded", "none"}:
-            raise ValueError("wait_until must be 'load', 'domcontentloaded', or 'none'")
+        if wait_until not in {"load", "domcontentloaded", "commit", "none"}:
+            raise ValueError("wait_until must be 'load', 'domcontentloaded', 'commit', or 'none'")
         timeout_ms = self._default_navigation_timeout if timeout is None else timeout
         deadline = deadline_after(timeout_ms)
         async with self._navigation_lock:
             queue, removers = self._navigation_queue()
             try:
                 await self.session.send("Page.reload", {}, timeout=remaining_ms(deadline))
-                if wait_until != "none":
+                if wait_until not in {"none", "commit"}:
                     await self._wait_for_navigation_event(
                         queue, frame_id=self._main_frame_id, loader_id=None, wait_until=wait_until, deadline=deadline
                     )
@@ -201,6 +223,25 @@ class Page:
                 if str(prop.get("name", "")).isdigit() and prop.get("value", {}).get("objectId"):
                     elements.append(Element(self, prop["value"]["objectId"], selector))
             return elements
+        finally:
+            await self.session.send("Runtime.releaseObject", {"objectId": array_id})
+
+    async def _locator_element(self, plan: Sequence[dict[str, Any]], *, strict: bool) -> "Element | None":
+        from .element import Element
+        from .locator import _QUERY_FUNCTION
+
+        await self._initialize()
+        expression = f"({_QUERY_FUNCTION})({json.dumps(plan)})"
+        result = await self.session.send("Runtime.evaluate", {"expression": expression, "returnByValue": False})
+        array_id = result.get("result", {}).get("objectId")
+        if not array_id:
+            return None
+        try:
+            props = await self.session.send("Runtime.getProperties", {"objectId": array_id, "ownProperties": True})
+            values = [p["value"]["objectId"] for p in props.get("result", []) if str(p.get("name", "")).isdigit() and p.get("value", {}).get("objectId")]
+            if strict and len(values) != 1:
+                return None
+            return Element(self, str(values[0]), "locator") if values else None
         finally:
             await self.session.send("Runtime.releaseObject", {"objectId": array_id})
 
@@ -446,12 +487,19 @@ class Page:
         *,
         format: Literal["png", "jpeg", "webp"] = "png",
         quality: int | None = None,
+        full_page: bool = False,
+        timeout: float | None = None,
     ) -> bytes:
         await self._initialize()
         params: dict[str, Any] = {"format": format}
         if quality is not None:
             params["quality"] = quality
-        result = await self.session.send("Page.captureScreenshot", params, timeout=self._default_navigation_timeout)
+        if full_page:
+            metrics = await self.session.send("Page.getLayoutMetrics", timeout=timeout or self._default_timeout)
+            size = metrics.get("cssContentSize") or metrics.get("contentSize", {})
+            params["clip"] = {"x": 0, "y": 0, "width": size["width"], "height": size["height"], "scale": 1}
+            params["captureBeyondViewport"] = True
+        result = await self.session.send("Page.captureScreenshot", params, timeout=timeout or self._default_navigation_timeout)
         data = base64.b64decode(result["data"])
         if path is not None:
             output = Path(path)
