@@ -67,6 +67,37 @@ async with await Browser.connect(ws_url) as browser:
     await page.goto("https://example.com")
 ```
 
+### Connect to a hosted browser
+
+When a host supplies a complete browser-level WebSocket URL, keep it in
+`CDP_WS_URL`. Its path or query may include a credential.
+
+```python
+import asyncio
+import os
+
+from cdp_automation import Browser
+from cdp_automation import CDPConnectionError
+
+
+async def main():
+    ws_url = os.environ["CDP_WS_URL"]
+    try:
+        async with await Browser.connect(ws_url) as browser:
+            print(f"Open tabs: {len(await browser.pages())}")
+    except CDPConnectionError:
+        raise SystemExit("Could not connect to the browser") from None
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+The context manager disconnects the CDP client. Consult your host for the
+lifetime of the remote browser. For one provider's way of supplying a browser
+WebSocket URL, see the
+[Cloudbrowser CDP connection guide](https://cloudbrowser.tv/docs/connections).
+
 ## Public API
 
 - `Browser`: `connect`, `disconnect`, `pages`, `get_active_page`, `new_page`, `close_page`, `refresh_targets`, and cookie methods.
@@ -86,7 +117,11 @@ Commands on multiple pages can be run with `asyncio.gather`; responses need not 
 
 The library uses standard `logging`. Normal debug logs contain command names and lifecycle data, not values such as form input or JavaScript expressions. `debug_protocol=True` enables additional protocol metadata but still does not log message payloads.
 
-Only `ws://` and `wss://` endpoints are accepted. A browser restart permanently invalidates the instance; obtain a new URL from the Profile Manager and create a new `Browser`. There is intentionally no silent reconnect.
+Only `ws://` and `wss://` endpoints are accepted. A browser restart invalidates
+the current `Browser` connection and its `Page` objects. Once the host reports
+the browser is running, create a fresh `Browser` using a valid endpoint and read
+its current pages. Reuse the URL if the host keeps it valid across restarts.
+Ask the host for a new URL when it replaces or revokes that address.
 
 ## Tests
 
